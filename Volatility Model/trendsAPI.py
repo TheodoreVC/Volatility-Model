@@ -1,8 +1,7 @@
 """
 Google Trends search-interest features for AAPL
 ---------------------------------------------------
-Free, ~2 decades of history, no API key required. Two real gotchas this
-handles that most quick implementations get wrong:
+Free, ~2 decades of history, no API key required. Two things to be careful of:
  
   1. CROSS-WINDOW NORMALIZATION: pytrends returns each query rescaled to
      0-100 relative to THAT query's own window. Pulling separate 5-year
@@ -25,7 +24,7 @@ import numpy as np
 import pandas as pd
 from pytrends.request import TrendReq
  
-KEYWORD = "AAPL stock"   # more specific than "AAPL" or "Apple" -- avoids noise
+KEYWORD = "AAPL stock"   # more specific than "AAPL" or "Apple", avoids noise
                           # from AirPods/iPhone/etc. searches unrelated to the stock
 START = pd.Timestamp("2016-01-01")
 END = pd.Timestamp("2026-08-01")
@@ -64,7 +63,7 @@ def fetch_trends_history(keyword: str = KEYWORD, start: pd.Timestamp = START,
     stitched = None
     for i, (c_start, c_end) in enumerate(chunks):
         series = _pull_chunk(pytrends, keyword, c_start, c_end)
-        time.sleep(2)  # be polite to the unofficial endpoint -- avoid rate limiting
+        time.sleep(2)  # be polite to the unofficial endpoint, avoid rate limiting
  
         if stitched is None:
             stitched = series
@@ -77,7 +76,7 @@ def fetch_trends_history(keyword: str = KEYWORD, start: pd.Timestamp = START,
                                 f"increase OVERLAP_MONTHS")
  
         # Rescale the new chunk so its overlap-period mean matches the
-        # existing series' overlap-period mean -- this is what makes
+        # existing series' overlap-period mean. This is what makes
         # values comparable across the full 10-year span.
         scale = stitched.loc[overlap_idx].mean() / series.loc[overlap_idx].mean()
         series_scaled = series * scale

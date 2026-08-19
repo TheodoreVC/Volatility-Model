@@ -1,35 +1,34 @@
 """
-Pull historical AAPL options data (OPRA.PILLAR) from Databento -- targeted
+Pull historical AAPL options data (OPRA.PILLAR) from Databento. Targeted
 at exactly the contracts volatility_model.py's entry/exit straddle design
-actually needs, not the full option chain.
+actually needs, not the full option chain. Databento gives $125 of credits
+for free at signup, so all data was at no cost. 
 
-WHY TARGETED: an earlier version of this script pulled the entire AAPL
+Why targeted? an earlier version of this script pulled the entire AAPL
 option chain (every strike, every expiration, every day) via parent
 symbology, which priced out at an estimated $578.88 for 2016-2026. But
 volatility_model.py only ever needs ONE contract per trading day: the
 nearest-to-ATM strike at the nearest REAL weekly expiration, held for
 exactly 1 trading day (entry day's price, and next day's price unless the
 option expires that day, in which case the exit value is pure intrinsic
-value computed from the stock price alone -- no option data needed for
+value computed from the stock price alone. No option data needed for
 that leg). This script pulls only that.
 
 TWO PHASES
-  Phase 1 (cheap, ~$5 total): pull the `definition` schema for the full
+  Phase 1 (cheap, ~$8 total): pull the `definition` schema for the full
     date range via parent symbology, to build a catalog of every contract
     that ever existed (strike, expiration, call/put, raw_symbol). This
     still needs the whole chain, since you don't know which specific
     strikes/expirations exist until you've seen them.
-  Phase 2 (the expensive one, now targeted): using that catalog plus
+  Phase 2 (the expensive one, ~ $15): using that catalog plus
     AAPL's daily close (pulled fresh via yfinance, matching
     volatility_model.py's own price series), pick the nearest-ATM,
     nearest-real-expiration contract for every trading day, then pull
-    `ohlcv-1d` only for those specific (symbol, date) pairs -- expected to
-    cut the ~$570 ohlcv-1d cost by 90%++ since most of the chain (every
-    other strike, every other expiration) is never requested.
+    `ohlcv-1d` only for those specific (symbol, date) pairs. 
 
 SETUP
   pip install databento yfinance
-  set the DATABENTO_API_KEY environment variable (never hardcode it here) --
+  set the DATABENTO_API_KEY environment variable
   in PowerShell: $env:DATABENTO_API_KEY = "db-..."
 
 VERIFIED VS. REAL DATA (2016-01-04 TEST_MODE pull, see git history for the
@@ -45,7 +44,7 @@ NOT YET VERIFIED AGAINST LIVE DATA (this file's contract-selection and
 targeted-pull logic is new since that TEST_MODE run):
   - That `stype_in="raw_symbol"` with a specific symbol LIST works the same
     way `stype_in="parent"` did for get_range/get_cost. Run with
-    DRY_RUN = True first (default) -- it computes and prints the full
+    DRY_RUN = True first (default). It computes and prints the full
     target-contract selection using ONLY the (already-downloaded or
     freshly cheap) definition catalog and free yfinance data, with NO
     calls to the paid ohlcv-1d endpoint, so you can sanity-check which
@@ -56,9 +55,8 @@ targeted-pull logic is new since that TEST_MODE run):
     unconfirmed whether that's ever an issue).
 
 COST
-Phase 1 (`definition`) still costs real money (~$5 total, confirmed via
-your test run's $0.0019/day rate) since it needs the whole chain. Phase 2
-is now targeted, but nothing downloads without explicit confirmation: an
+Phase 1 (`definition`) still costs real moneysince it needs the whole chain. Phase 2
+is now targeted, but nothing downloads without explicit confirmation. An
 upfront total-cost estimate covering the whole run is shown once, and
 after that approval, individual monthly chunks proceed automatically
 unless a chunk's cost unexpectedly exceeds an adaptive safety threshold.
@@ -109,7 +107,7 @@ def build_query(schema: str, symbols, stype_in: str, start: str, end: str) -> di
 
 def get_cost_with_retry(client: db.Historical, query: dict, max_retries: int = 3, retry_wait_s: float = 3.0) -> float:
     """metadata.get_cost occasionally times out (504) under load, same as
-    the data-streaming endpoint -- a couple of quick retries before giving
+    the data-streaming endpoint. A couple of quick retries before giving
     up, separate from pull_schema's longer retry on the actual download."""
     for attempt in range(1, max_retries + 1):
         try:
@@ -123,7 +121,7 @@ def get_cost_with_retry(client: db.Historical, query: dict, max_retries: int = 3
 def check_cost(client: db.Historical, query: dict, threshold: float | None) -> float:
     """Look up this query's cost. threshold=None always asks for interactive
     confirmation. Otherwise only interrupts for confirmation if the cost
-    exceeds threshold -- used after an upfront blanket approval of the
+    exceeds threshold,  used after an upfront blanket approval of the
     total estimated cost across a whole phase."""
     try:
         cost = get_cost_with_retry(client, query)
@@ -161,8 +159,7 @@ def pull_schema(client: db.Historical, schema: str, symbols, stype_in: str, star
 
 
 # ---------------------------------------------------------
-# Phase 1: definition catalog (parent-wide -- cheap, needed to know what
-# strikes/expirations exist at all)
+# Phase 1: definition catalog
 # ---------------------------------------------------------
 def pull_definitions(client: db.Historical) -> None:
     if TEST_MODE:
@@ -232,25 +229,23 @@ def load_underlying_close() -> pd.Series:
     "Close" is a continuous, fully split-adjusted series with NO
     discontinuity at the real split date even with auto_adjust=False
     (verified empirically: AAPL's Close moves smoothly from $124.81 on
-    2020-08-28 to $129.04 on 2020-08-31, no 4x jump) -- there is no way to
-    get a genuinely raw, as-traded price through yfinance's normal columns.
+    2020-08-28 to $129.04 on 2020-08-31, no 4x jump). There is no way to
+    get a raw, as-traded price through yfinance's normal columns.
     Comparing that adjusted series directly against Databento's real
     strikes silently breaks strike-matching for any date before a split:
-    confirmed live -- 2016 days were matching against a ~$24-26 "spot"
+    confirmed live. 2016 days were matching against a ~$24-26 "spot"
     when AAPL actually traded around $105 that week, which is below every
     real strike in a 2016 AAPL chain, so the "nearest strike" search always
-    grabbed whatever the lowest-strike contract happened to be (explains
-    the nonsensical $34-60 strikes seen in the DRY_RUN output).
+    grabbed whatever the lowest-strike contract happened to be.
     Fix: manually reverse the one split that falls inside this project's
     date range (AAPL's 4-for-1 split, effective 2020-08-31) for pre-split
     dates. Verified against the known real 2016-01-04 close ($105.35).
-    This does NOT reverse dividend adjustment (a much smaller, gradual
-    effect) -- being off by a few percent from dividends picks the same or
-    an adjacent strike; being off by 4x, as before, does not. If TICKER or
-    START ever change to something outside AAPL/2016-2026, this hardcoded
-    split reversal needs revisiting (e.g. AAPL's earlier 7-for-1 split in
-    2014 would matter if START moved before then; a different ticker has
-    its own split history entirely).
+    This does NOT reverse dividend adjustment, being off by a few percent from
+    dividends picks the same or an adjacent strike. Being off by 4x, as before, 
+    does not. If TICKER or START ever change to something outside AAPL/2016-2026,
+    this hardcoded split reversal needs revisiting
+    (e.g. AAPL's earlier 7-for-1 split in 2014 would matter if START moved before 
+    then; a different ticker has its own split history entirely).
     """
     raw = yf.download(TICKER, start=START, end=END, auto_adjust=False)
     if isinstance(raw.columns, pd.MultiIndex):
@@ -271,12 +266,11 @@ def next_friday_strict(date: pd.Timestamp) -> pd.Timestamp:
 def select_target_contracts(catalog: pd.DataFrame, underlying: pd.Series) -> pd.DataFrame:
     """
     For each trading day (except the last, which has no next day to exit
-    into), pick the nearest REAL listed expiration at/after the calendar
+    into), pick the nearest listed expiration at/after the calendar
     Friday target (handles a holiday landing on that Friday by rolling to
     whatever's actually listed next) and the strike closest to that day's
     close, for both call and put legs. A day is skipped (not an error) if
-    no contract catalog entry matches -- e.g. right at the edge of the
-    downloaded date range.
+    no contract catalog entry matches.
     """
     expirations = np.sort(catalog["expiration"].unique())
     by_expiry = {exp: grp for exp, grp in catalog.groupby("expiration")}
@@ -318,7 +312,7 @@ def select_target_contracts(catalog: pd.DataFrame, underlying: pd.Series) -> pd.
 def build_pull_list(targets: pd.DataFrame) -> pd.DataFrame:
     """One row per (symbol, date) actually needed: both legs' entry_date,
     plus exit_date too UNLESS the option expires exactly on the exit date
-    (then the exit value is pure intrinsic value from the stock price --
+    (then the exit value is pure intrinsic value from the stock price,
     no option-market data needed for that leg)."""
     needed = []
     for _, r in targets.iterrows():
@@ -334,14 +328,6 @@ def build_pull_list(targets: pd.DataFrame) -> pd.DataFrame:
 
 def pull_targeted_ohlcv(client: db.Historical, pull_list: pd.DataFrame) -> None:
     months = sorted(pull_list["month"].unique())
-
-    # Rough upfront estimate from a SAMPLE of months, not all 126 -- calling
-    # metadata.get_cost for every month before any real work started meant
-    # 126 sequential round-trips with no retry on that specific call and no
-    # per-month success output, so a transient 504 (which does happen)
-    # silently zeroed a month's contribution and looked identical to a
-    # genuinely hung run. The real, authoritative running total is still
-    # tracked below during the actual pull, which has its own retry logic.
     n_sample = min(8, len(months))
     sample_idx = sorted(set(np.linspace(0, len(months) - 1, n_sample, dtype=int)))
     sample_months = [months[i] for i in sample_idx]
@@ -359,10 +345,10 @@ def pull_targeted_ohlcv(client: db.Historical, pull_list: pd.DataFrame) -> None:
             sample_cost += c
             sample_ok += 1
         except Exception as e:
-            print(f"  {m}: could not sample ({e}) -- excluded from the estimate")
+            print(f"  {m}: could not sample ({e}), excluded from the estimate")
 
     if sample_ok == 0:
-        print("\nCould not estimate cost from any sampled month -- proceeding without a total "
+        print("\nCould not estimate cost from any sampled month, proceeding without a total "
               "estimate. Each month will still show its own cost before downloading.")
         avg_month_cost, total_est = None, None
     else:
@@ -405,10 +391,10 @@ def build_final_dataset(targets: pd.DataFrame) -> None:
     ohlcv_files = sorted(OUT_DIR.glob("ohlcv1d_targeted_*.parquet"))
     if not ohlcv_files:
         sys.exit("No targeted ohlcv-1d files found -- run the targeted pull first (DRY_RUN=False).")
-    # .reset_index() BEFORE concat, not after: each file's ts_event is
+    # .reset_index() before concat, not after: each file's ts_event is
     # stored as its DatetimeIndex (Databento's to_df() convention), and
     # pd.concat(..., ignore_index=True) discards index labels entirely
-    # rather than preserving them as data -- silently losing ts_event
+    # rather than preserving them as data, silently losing ts_event
     # across every file. That's a confirmed bug, not a theoretical one:
     # it's exactly why an earlier run showed zero reduction from the
     # venue-aggregation below (grouping by a near-unique fallback column
@@ -416,7 +402,7 @@ def build_final_dataset(targets: pd.DataFrame) -> None:
     # merge (the "date" column was never real dates).
     bars = pd.concat([pd.read_parquet(f).reset_index() for f in ohlcv_files], ignore_index=True)
 
-    # ohlcv-1d comes back per OPRA venue (publisher_id), not consolidated --
+    # ohlcv-1d comes back per OPRA venue (publisher_id), not consolidated.
     # Databento's own roadmap lists consolidated OPRA OHLCV as planned but
     # not shipped. Collapse venues into one composite bar per (symbol, day):
     # max/min for high/low, sum for volume, volume-weighted average for
@@ -450,7 +436,7 @@ def build_final_dataset(targets: pd.DataFrame) -> None:
     out["entry_put_premium"] = price_lookup("put_symbol", "entry_date")
     exit_call = price_lookup("call_symbol", "exit_date")
     exit_put = price_lookup("put_symbol", "exit_date")
-    # expires_at_exit rows never had exit data requested at all -- force NaN
+    # expires_at_exit rows never had exit data requested at all, force NaN
     # explicitly rather than relying on the lookup missing (which would
     # also be NaN, but for the wrong reason if that ever changes).
     out["exit_call_premium"] = np.where(out["expires_at_exit"], np.nan, exit_call)
@@ -478,7 +464,7 @@ def main():
               "Phase 1 for real, then Phase 2 (contract selection + targeted ohlcv-1d pull).")
         return
 
-    # Contract selection (free -- local computation over the definition
+    # Contract selection (free. Local computation over the definition
     # catalog + yfinance data, no paid API calls)
     print("\nLoading definition catalog and underlying price history...")
     catalog = load_definitions()
