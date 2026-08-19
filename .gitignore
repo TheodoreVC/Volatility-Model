@@ -1,0 +1,18 @@
+# Purchased/licensed market data -- Databento's terms don't permit
+# redistributing this, and it's large (~94MB). Regenerate it by running
+# pull_databento_options.py with your own DATABENTO_API_KEY.
+# **/ prefix so this matches data/ at any depth (e.g. inside "Volatility
+# Model/"), not just directly under the repo root.
+**/data/databento_options/
+
+# yfinance/earnings data cache -- freely regenerable (see
+# volatility_model.py's cached_fetch / REFRESH_CACHE), no need to version.
+**/data/cache/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# API keys / secrets -- never commit these
+.env
