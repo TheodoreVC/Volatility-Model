@@ -46,8 +46,7 @@ redistributing, plus a freely-regenerable yfinance cache. To rebuild it:
 
 ## Key findings
 
-- 
- A synthetic Black-Scholes backtest, which I ran before    with an assumed implied probability looked profitable, but that edge did not survive contact with real market prices.
+- A synthetic Black-Scholes backtest, which I ran before    with an assumed implied probability looked profitable, but that edge did not survive contact with real market prices.
 - A regression model predicting real $ P&L directly (instead of classifying "big move" as an indirect proxy) shows a statistically significant edge over both baselines on real data, but on a fairly small out-of-sample trade count. This is evidence worth building on, but it is far from a proven trading system.
 
 ## Important Information
